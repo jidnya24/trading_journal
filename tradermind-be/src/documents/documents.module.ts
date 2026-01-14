@@ -1,12 +1,10 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { Document } from './document.entity';
 import { DocumentsService } from './documents.service';
 import { DocumentsController } from './documents.controller';
+import { GoogleSheetsService } from '../common/google-sheets.service';
 
 @Module({
-    imports: [TypeOrmModule.forFeature([Document])],
     controllers: [DocumentsController],
-    providers: [DocumentsService],
+    providers: [DocumentsService, GoogleSheetsService],
 })
 export class DocumentsModule { }
