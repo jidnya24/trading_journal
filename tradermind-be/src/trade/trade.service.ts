@@ -10,17 +10,40 @@ export class TradeService {
     constructor(private googleSheetsService: GoogleSheetsService) { }
 
     private async getHeaderMap() {
-        const rows = await this.googleSheetsService.getRows(this.SHEET_NAME);
-        if (!rows || rows.length === 0) return null;
-        return rows[0];
+        try {
+            const rows = await this.googleSheetsService.getRows(this.SHEET_NAME);
+            console.log('[Trade] getHeaderMap - rows count:', rows?.length);
+            if (!rows || rows.length === 0) {
+                console.log('[Trade] getHeaderMap - no rows found');
+                return null;
+            }
+            console.log('[Trade] getHeaderMap - headers:', rows[0]);
+            return rows[0];
+        } catch (error) {
+            console.error('[Trade] getHeaderMap error:', error);
+            throw error;
+        }
     }
 
     private mapTradeToRow(trade: any, headers: string[]) {
-        return headers.map(header => {
+        console.log('[Trade] mapTradeToRow - trade keys:', Object.keys(trade));
+        console.log('[Trade] mapTradeToRow - headers:', headers);
+        
+        const row = headers.map((header, index) => {
             const value = trade[header];
-            if (Array.isArray(value)) return value.join(',');
-            return value !== undefined ? value : '';
+            let result = '';
+            
+            if (Array.isArray(value)) {
+                result = value.join(',');
+            } else if (value !== undefined && value !== null) {
+                result = String(value);
+            }
+            
+            console.log(`[Trade] mapTradeToRow[${index}] ${header} = ${result}`);
+            return result;
         });
+        
+        return row;
     }
 
     private mapRowToTrade(row: any[], headers: string[]) {
@@ -42,31 +65,81 @@ export class TradeService {
     }
 
     async create(createTradeDto: CreateTradeDto, imagePaths?: string[]): Promise<any> {
-        const headers = await this.getHeaderMap();
-        if (!headers) {
-            // Initialize sheet with headers if empty
-            const initialHeaders = [
-                'id', 'tradeDate', 'market', 'assetType', 'timeframe', 'strategyMethod',
-                'plannedStopLoss', 'plannedTarget', 'actualExitPrice', 'riskRewardPlanned',
-                'riskRewardAchieved', 'followedStopLoss', 'emotionalStateDuring',
-                'emotionalStateAfter', 'confidenceLevel', 'mistakesMade', 'rulesFollowed',
-                'profitOrLoss', 'images', 'createdAt', 'updatedAt'
-            ];
-            await this.googleSheetsService.appendRow(this.SHEET_NAME, initialHeaders);
+        const EXPECTED_HEADERS = [
+            'tradeId', 'market', 'assetType', 'timeframe', 'strategyMethod',
+            'plannedStopLoss', 'plannedTarget', 'actualExitPrice', 'riskRewardPlanned',
+            'riskRewardAchieved', 'followedStopLoss', 'emotionalStateDuring',
+            'emotionalStateAfter', 'confidenceLevel', 'mistakesMade', 'rulesFollowed',
+            'profitOrLoss', 'images', 'createdAt', 'updatedAt'
+        ];
+
+        let headers = await this.getHeaderMap();
+        
+        // Check if headers exist and match expected headers
+        if (!headers || headers.length === 0) {
+            console.log('[Trade] Sheet empty, initializing with correct headers...');
+            await this.googleSheetsService.appendRow(this.SHEET_NAME, EXPECTED_HEADERS);
+            console.log('[Trade] Headers initialized');
             return this.create(createTradeDto, imagePaths);
         }
 
+        // Check if headers don't match expected format (old schema like ['A', 'B', 'C'])
+        const headersStr = JSON.stringify(headers);
+        const expectedStr = JSON.stringify(EXPECTED_HEADERS);
+        
+        if (headersStr !== expectedStr) {
+            console.log('[Trade] ⚠️  Sheet headers mismatch!');
+            console.log('[Trade] Found headers:', headers);
+            console.log('[Trade] Expected headers:', EXPECTED_HEADERS);
+            
+            // Clear the sheet and reinitialize with correct headers
+            console.log('[Trade] Clearing sheet and reinitializing...');
+            await this.googleSheetsService.clearRow(this.SHEET_NAME, 'A1:Z1000');
+            await this.googleSheetsService.appendRow(this.SHEET_NAME, EXPECTED_HEADERS);
+            console.log('[Trade] Sheet reinitialized with correct headers');
+            return this.create(createTradeDto, imagePaths);
+        }
+
+        console.log('[Trade] Headers validated:', headers);
+
+        // Generate trade ID and timestamps
+        const tradeId = uuidv4();
+        const createdAt = new Date().toISOString();
+        const updatedAt = createdAt;
+
+        // Create complete trade object with all fields
         const newTrade = {
-            ...createTradeDto,
-            id: uuidv4(),
-            tradeDate: new Date().toISOString(),
+            tradeId,
+            market: createTradeDto.market || '',
+            assetType: createTradeDto.assetType || '',
+            timeframe: createTradeDto.timeframe || '',
+            strategyMethod: createTradeDto.strategyMethod || '',
+            plannedStopLoss: createTradeDto.plannedStopLoss || '',
+            plannedTarget: createTradeDto.plannedTarget || '',
+            actualExitPrice: createTradeDto.actualExitPrice || '',
+            riskRewardPlanned: createTradeDto.riskRewardPlanned || '',
+            riskRewardAchieved: createTradeDto.riskRewardAchieved || '',
+            followedStopLoss: createTradeDto.followedStopLoss || '',
+            emotionalStateDuring: createTradeDto.emotionalStateDuring || [],
+            emotionalStateAfter: createTradeDto.emotionalStateAfter || '',
+            confidenceLevel: createTradeDto.confidenceLevel || '',
+            mistakesMade: createTradeDto.mistakesMade || [],
+            rulesFollowed: createTradeDto.rulesFollowed || '',
+            profitOrLoss: createTradeDto.profitOrLoss || '',
             images: imagePaths || [],
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
+            createdAt,
+            updatedAt,
         };
 
+        console.log('[Trade] Creating trade:', tradeId);
+
+        // Map trade to row using headers
         const row = this.mapTradeToRow(newTrade, headers);
+        console.log('[Trade] Appending row to sheets...');
         await this.googleSheetsService.appendRow(this.SHEET_NAME, row);
+        console.log('[Trade] ✅ Trade successfully stored in sheets');
+
+        // Return response with all fields
         return newTrade;
     }
 
@@ -76,7 +149,12 @@ export class TradeService {
 
         const headers = rows[0];
         const trades = rows.slice(1).map(row => this.mapRowToTrade(row, headers));
-        return trades.sort((a, b) => new Date(b.tradeDate).getTime() - new Date(a.tradeDate).getTime());
+        
+        return trades.sort((a, b) => {
+            const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            return dateB - dateA;
+        });
     }
 
     async findOne(id: string): Promise<any> {
@@ -87,7 +165,8 @@ export class TradeService {
         const rowIndex = rows.findIndex(row => row[0] === id);
         if (rowIndex === -1) throw new NotFoundException(`Trade with ID ${id} not found`);
 
-        return { trade: this.mapRowToTrade(rows[rowIndex], headers), rowIndex: rowIndex + 1 };
+        const trade = this.mapRowToTrade(rows[rowIndex], headers);
+        return { trade, rowIndex: rowIndex + 1 };
     }
 
     async update(id: string, updateTradeDto: Partial<CreateTradeDto>, imagePaths?: string[]): Promise<any> {
@@ -119,16 +198,21 @@ export class TradeService {
     }
 
     async getTradeStatistics() {
-        const trades = await this.findAll();
-        const totalTrades = trades.length;
-        const profitTrades = trades.filter(t => t.profitOrLoss === 'Profit').length;
-        const lossTrades = trades.filter(t => t.profitOrLoss === 'Loss').length;
+        try {
+            const trades = await this.findAll();
+            const totalTrades = trades.length;
+            const profitTrades = trades.filter(t => t.profitOrLoss === 'Profit').length;
+            const lossTrades = trades.filter(t => t.profitOrLoss === 'Loss').length;
 
-        return {
-            totalTrades,
-            profitTrades,
-            lossTrades,
-            winRate: totalTrades > 0 ? ((profitTrades / totalTrades) * 100).toFixed(2) : 0,
-        };
+            return {
+                totalTrades,
+                profitTrades,
+                lossTrades,
+                winRate: totalTrades > 0 ? ((profitTrades / totalTrades) * 100).toFixed(2) : 0,
+            };
+        } catch (error) {
+            console.error('Error fetching trade statistics:', error);
+            throw error;
+        }
     }
 }

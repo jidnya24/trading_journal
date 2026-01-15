@@ -89,23 +89,44 @@ export class TradeController {
         @Body() createTradeDto: CreateTradeDto,
         @UploadedFiles() files?: Express.Multer.File[],
     ) {
-        const imagePaths = files?.map((file) => file.path) || [];
-
-        return await this.tradeService.create(createTradeDto, imagePaths);
+        try {
+            const imagePaths = files?.map((file) => file.path) || [];
+            return await this.tradeService.create(createTradeDto, imagePaths);
+        } catch (error) {
+            console.error('Error creating trade:', error);
+            throw error;
+        }
     }
 
     @Get()
     @ApiOperation({ summary: 'Get all trades' })
     @ApiResponse({ status: 200, description: 'Return all trades' })
     async findAll() {
-        return await this.tradeService.findAll();
+        try {
+            return await this.tradeService.findAll();
+        } catch (error) {
+            console.error('Error fetching all trades:', error);
+            throw error;
+        }
     }
 
     @Get('statistics')
     @ApiOperation({ summary: 'Get trade statistics' })
     @ApiResponse({ status: 200, description: 'Return trade statistics' })
     async getStatistics() {
-        return await this.tradeService.getTradeStatistics();
+        try {
+            return await this.tradeService.getTradeStatistics();
+        } catch (error) {
+            console.error('Statistics endpoint error:', error);
+            return {
+                error: error.message || 'Failed to fetch statistics',
+                details: error.toString(),
+                totalTrades: 0,
+                profitTrades: 0,
+                lossTrades: 0,
+                winRate: 0,
+            };
+        }
     }
 
     @Get(':id')
