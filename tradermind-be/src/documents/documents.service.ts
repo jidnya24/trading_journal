@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class DocumentsService {
-    private readonly SHEET_NAME = 'Documents';
+    private readonly SHEET_NAME = 'Trades';
 
     constructor(private googleSheetsService: GoogleSheetsService) { }
 

@@ -155,6 +155,23 @@ async getRows(sheetName: string) {
   }
 }
 
+async getHeaders(sheetName: string): Promise<string[]> {
+  try {
+    const response = await this.sheets.spreadsheets.values.get({
+      spreadsheetId: this.spreadsheetId,
+      range: `'${sheetName}'!1:1`,
+    });
+
+    const rows = response.data.values || [];
+    return rows.length > 0 ? rows[0] : [];
+  } catch (error) {
+    console.error(`Error fetching headers from sheet '${sheetName}':`, error.message);
+    throw new InternalServerErrorException(
+      `Failed to fetch headers: ${error.message}`,
+    );
+  }
+}
+
 
 
     async updateRow(sheetName: string, range: string, values: any[]) {

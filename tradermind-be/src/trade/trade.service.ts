@@ -11,14 +11,13 @@ export class TradeService {
 
     private async getHeaderMap() {
         try {
-            const rows = await this.googleSheetsService.getRows(this.SHEET_NAME);
-            console.log('[Trade] getHeaderMap - rows count:', rows?.length);
-            if (!rows || rows.length === 0) {
-                console.log('[Trade] getHeaderMap - no rows found');
+            const headers = await this.googleSheetsService.getHeaders(this.SHEET_NAME);
+            console.log('[Trade] getHeaderMap - headers:', headers);
+            if (!headers || headers.length === 0) {
+                console.log('[Trade] getHeaderMap - no headers found');
                 return null;
             }
-            console.log('[Trade] getHeaderMap - headers:', rows[0]);
-            return rows[0];
+            return headers;
         } catch (error) {
             console.error('[Trade] getHeaderMap error:', error);
             throw error;
@@ -145,10 +144,26 @@ export class TradeService {
 
     async findAll(): Promise<any[]> {
         const rows = await this.googleSheetsService.getRows(this.SHEET_NAME);
-        if (!rows || rows.length <= 1) return [];
+        if (!rows || rows.length === 0) return [];
 
-        const headers = rows[0];
-        const trades = rows.slice(1).map(row => this.mapRowToTrade(row, headers));
+        // Since getRows already returns objects, we can return them directly
+        const trades = rows.map(row => {
+            // Convert object values to match the expected format
+            return Object.keys(row).reduce((trade, key) => {
+                let value = row[key];
+                if (['emotionalStateDuring', 'mistakesMade', 'images'].includes(key)) {
+                    value = value ? String(value).split(',').filter(v => v) : [];
+                } else if (['confidenceLevel', 'rulesFollowed', 'plannedStopLoss', 'plannedTarget', 'actualExitPrice'].includes(key)) {
+                    value = value ? Number(value) : null;
+                } else if (key === 'followedStopLoss') {
+                    value = value === 'true' || value === true;
+                } else if (key === 'tradeDate' || key === 'createdAt' || key === 'updatedAt') {
+                    value = value ? new Date(value) : null;
+                }
+                trade[key] = value;
+                return trade;
+            }, {});
+        });
         
         return trades.sort((a, b) => {
             const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
@@ -159,19 +174,40 @@ export class TradeService {
 
     async findOne(id: string): Promise<any> {
         const rows = await this.googleSheetsService.getRows(this.SHEET_NAME);
-        if (!rows || rows.length <= 1) throw new NotFoundException(`Trade with ID ${id} not found`);
+        if (!rows || rows.length === 0) throw new NotFoundException(`Trade with ID ${id} not found`);
 
-        const headers = rows[0];
-        const rowIndex = rows.findIndex(row => row[0] === id);
+        const rowIndex = rows.findIndex(row => row.tradeId === id);
         if (rowIndex === -1) throw new NotFoundException(`Trade with ID ${id} not found`);
 
-        const trade = this.mapRowToTrade(rows[rowIndex], headers);
+        const tradeData = rows[rowIndex];
+        const trade = Object.keys(tradeData).reduce((acc, key) => {
+            let value = tradeData[key];
+            if (['emotionalStateDuring', 'mistakesMade', 'images'].includes(key)) {
+                value = value ? String(value).split(',').filter(v => v) : [];
+            } else if (['confidenceLevel', 'rulesFollowed', 'plannedStopLoss', 'plannedTarget', 'actualExitPrice'].includes(key)) {
+                value = value ? Number(value) : null;
+            } else if (key === 'followedStopLoss') {
+                value = value === 'true' || value === true;
+            } else if (key === 'tradeDate' || key === 'createdAt' || key === 'updatedAt') {
+                value = value ? new Date(value) : null;
+            }
+            acc[key] = value;
+            return acc;
+        }, {});
+
         return { trade, rowIndex: rowIndex + 1 };
     }
 
     async update(id: string, updateTradeDto: Partial<CreateTradeDto>, imagePaths?: string[]): Promise<any> {
         const { trade, rowIndex } = await this.findOne(id);
-        const headers = await this.getHeaderMap();
+        
+        // Get headers from the first row of raw data
+        const rawRows = await this.googleSheetsService.getRows(this.SHEET_NAME);
+        if (!rawRows || rawRows.length === 0) {
+            throw new NotFoundException('No trades found');
+        }
+        
+        const headers = Object.keys(rawRows[0]);
 
         const updatedTrade = {
             ...trade,
